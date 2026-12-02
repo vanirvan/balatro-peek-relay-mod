@@ -5,7 +5,8 @@
 *.so
 *.dylib
 bin/
-dist/
+/dist/
+!app/dist/
 build/
 
 # Go

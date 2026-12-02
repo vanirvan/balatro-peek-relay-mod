@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Peek Deck — Balatro Viewer</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
@@ -40,9 +40,29 @@
           <span class="hud-label">DISCARDS</span>
           <span id="val-discards" class="hud-val">0</span>
         </div>
-        <div class="hud-item">
+        <div class="hud-item hud-stat-last">
           <span class="hud-label">DECK</span>
           <span id="val-deck-size" class="hud-val">0</span>
+        </div>
+        <div id="hud-conn-item" class="hud-item hud-conn-item hidden" aria-live="polite">
+          <span class="hud-label">LINK</span>
+          <span id="val-conn-status" class="conn-status-pill is-connecting">SYNCING</span>
+        </div>
+        <div id="hud-lan-item" class="hud-action-item hidden">
+          <button
+            id="lan-share-btn"
+            class="hud-action-btn"
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls="lan-dialog"
+            title="View on phone or another device on your Wi-Fi"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="7" y="2" width="10" height="20" rx="2" ry="2"></rect>
+              <line x1="12" y1="18" x2="12.01" y2="18"></line>
+            </svg>
+            <span>Phone / LAN</span>
+          </button>
         </div>
       </header>
 
@@ -174,6 +194,34 @@
         </div>
       </section>
     </div>
+
+    <dialog id="lan-dialog" class="lan-dialog" closedby="any" aria-labelledby="lan-dialog-title">
+      <div class="lan-dialog-inner">
+        <div class="lan-dialog-header">
+          <h1 id="lan-dialog-title">Phone &amp; LAN Viewer</h1>
+          <button id="lan-close-btn" class="lan-close-btn" type="button" autofocus>Close</button>
+        </div>
+
+        <div id="lan-error-box" class="lan-error-box hidden" role="alert"></div>
+
+        <div class="lan-qr-frame">
+          <div id="lan-qr-container" class="lan-qr-container"></div>
+        </div>
+
+        <div id="lan-url-select-wrap" class="lan-url-select-wrap hidden">
+          <label for="lan-url-select" class="lan-field-label">Network interface</label>
+          <select id="lan-url-select" class="lan-url-select"></select>
+        </div>
+
+        <div class="lan-url-row">
+          <code id="lan-url-text" class="lan-url-text font-mono">Loading...</code>
+          <button id="lan-copy-btn" class="lan-copy-btn" type="button">Copy URL</button>
+        </div>
+
+        <p id="lan-clients-status" class="lan-meta-line">Connected devices: 0</p>
+        <p class="lan-hint">Scan with your phone camera on the same Wi-Fi. Windows may ask once to allow PeekDeck on Private networks.</p>
+      </div>
+    </dialog>
 
     <script type="module" src="./src/main.ts"></script>
   </body>

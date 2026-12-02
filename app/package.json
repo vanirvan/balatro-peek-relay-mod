@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "mygo-runtime": "^0.6.2"
+    "mygo-runtime": "^0.6.2",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "mygo-cli": "^0.6.2",

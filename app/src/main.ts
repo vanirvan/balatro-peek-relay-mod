@@ -1,15 +1,23 @@
-import {
-  PeekBridge,
-  events,
-  type AntePrediction,
-  type Card,
-  type CardItem,
-  type LiveState,
-  type PredictionResult,
-  type SpecialCard,
-  type TagPrediction,
-  type VoucherItem,
+import type {
+  Card,
+  CardItem,
+  LiveState,
+  PredictionResult,
+  ServerInfo,
+  SpecialCard,
+  TagPrediction,
+  VoucherItem,
 } from "./mygo";
+import { createQRCodeSVG } from "./qr";
+import {
+  getInitialPredictions,
+  getInitialState,
+  getPredictionsForState,
+  getServerInfo,
+  isDesktopApp,
+  subscribe,
+  type ConnectionStatus,
+} from "./transport";
 
 // Balatro 8BitDeck atlas layout (pos: {x, y})
 // Each card cell: 71px x 95px
@@ -871,19 +879,7 @@ function applyState(state: LiveState) {
     updateAnteTabs(latestPrediction);
   } else if (state.seed) {
     // Initial fetch if prediction not yet received
-    const vKeys = (state.vouchers || []).map((v) => v.key);
-    const jNames = (state.jokers || []).map((j) => j.name);
-    const cNames = (state.consumables || []).map((c) => c.name);
-    PeekBridge.getPredictions(
-      state.seed,
-      state.ante,
-      vKeys,
-      jNames,
-      cNames,
-      state.pool_flags || {},
-      state.deck || "Red Deck",
-      state.stake || 1
-    ).then((pred) => {
+    getPredictionsForState(state).then((pred) => {
       if (pred) applyPredictions(pred);
     });
   }
@@ -926,6 +922,36 @@ function initCollapsibleSection(toggleId: string, sectionId: string, storageKey:
   });
 }
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall back for non-HTTPS LAN origins on mobile browsers
+  }
+
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.readOnly = true;
+    textarea.style.position = "fixed";
+    textarea.style.top = "-1000px";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function initSeedCopyButton() {
   const btn = document.getElementById("hud-seed-btn");
   const toast = document.getElementById("seed-copied-toast");
@@ -937,32 +963,7 @@ function initSeedCopyButton() {
     const seed = currentSeed || document.getElementById("val-seed")?.textContent?.trim() || "";
     if (!seed || seed === "--------") return;
 
-    let copied = false;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(seed);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const textarea = document.createElement("textarea");
-        textarea.value = seed;
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.focus();
-        textarea.select();
-        copied = document.execCommand("copy");
-        document.body.removeChild(textarea);
-      } catch {
-        copied = false;
-      }
-    }
-
+    const copied = await copyTextToClipboard(seed);
     if (copied && toast) {
       toast.classList.add("visible");
       if (toastTimer !== null) clearTimeout(toastTimer);
@@ -982,22 +983,195 @@ function initSeedCopyButton() {
   });
 }
 
+function updateConnectionStatus(status: ConnectionStatus) {
+  const item = document.getElementById("hud-conn-item");
+  const pill = document.getElementById("val-conn-status");
+  if (!item || !pill) return;
+
+  if (status === "local") {
+    item.classList.add("hidden");
+    return;
+  }
+
+  item.classList.remove("hidden");
+  pill.className = `conn-status-pill is-${status}`;
+  switch (status) {
+    case "live":
+      pill.textContent = "LIVE";
+      break;
+    case "connecting":
+      pill.textContent = "SYNCING";
+      break;
+    case "reconnecting":
+      pill.textContent = "RETRYING";
+      break;
+    case "offline":
+      pill.textContent = "OFFLINE";
+      break;
+  }
+}
+
+function enableDialogLightDismissFallback(dialog: HTMLDialogElement) {
+  if ("closedBy" in HTMLDialogElement.prototype) return;
+
+  const isOutside = (e: PointerEvent) => {
+    const rect = dialog.getBoundingClientRect();
+    return (
+      e.clientX < rect.left ||
+      e.clientX > rect.right ||
+      e.clientY < rect.top ||
+      e.clientY > rect.bottom
+    );
+  };
+
+  let pressedOutside = false;
+  dialog.addEventListener("pointerdown", (e) => {
+    pressedOutside = isOutside(e);
+  });
+  dialog.addEventListener("pointerup", (e) => {
+    if (pressedOutside && isOutside(e)) {
+      dialog.close();
+    }
+    pressedOutside = false;
+  });
+}
+
+function initLanPairingModal() {
+  const hudItem = document.getElementById("hud-lan-item");
+  const openBtn = document.getElementById("lan-share-btn");
+  const dialog = document.getElementById("lan-dialog") as HTMLDialogElement | null;
+  const closeBtn = document.getElementById("lan-close-btn");
+  const qrContainer = document.getElementById("lan-qr-container");
+  const urlSelectWrap = document.getElementById("lan-url-select-wrap");
+  const urlSelect = document.getElementById("lan-url-select") as HTMLSelectElement | null;
+  const urlText = document.getElementById("lan-url-text");
+  const copyBtn = document.getElementById("lan-copy-btn");
+  const clientsStatus = document.getElementById("lan-clients-status");
+  const errorBox = document.getElementById("lan-error-box");
+
+  if (!isDesktopApp || !hudItem || !openBtn || !dialog) {
+    return;
+  }
+
+  hudItem.classList.remove("hidden");
+  enableDialogLightDismissFallback(dialog);
+
+  let selectedURL = "";
+  let lastRenderedQR = "";
+  let refreshTimer: number | null = null;
+  let copyTimer: number | null = null;
+
+  const renderSelectedURL = (url: string) => {
+    selectedURL = url;
+    if (urlText) urlText.textContent = url || "Unavailable";
+    if (qrContainer && url && url !== lastRenderedQR) {
+      lastRenderedQR = url;
+      qrContainer.replaceChildren(createQRCodeSVG(url));
+    } else if (qrContainer && !url) {
+      lastRenderedQR = "";
+      qrContainer.replaceChildren();
+    }
+  };
+
+  const applyServerInfo = (info: ServerInfo | null) => {
+    if (!info || !info.enabled) {
+      if (errorBox) {
+        errorBox.textContent = info?.error || "LAN server is unavailable.";
+        errorBox.classList.remove("hidden");
+      }
+      renderSelectedURL("");
+      if (clientsStatus) clientsStatus.textContent = "Connected devices: 0";
+      return;
+    }
+
+    if (errorBox) {
+      errorBox.classList.add("hidden");
+      errorBox.textContent = "";
+    }
+
+    const urls = info.urls || [];
+    if (urlSelect && urlSelectWrap) {
+      const prev = selectedURL && urls.includes(selectedURL) ? selectedURL : urls[0] || "";
+      urlSelect.replaceChildren();
+      urls.forEach((u) => {
+        const opt = document.createElement("option");
+        opt.value = u;
+        opt.textContent = u;
+        urlSelect.appendChild(opt);
+      });
+      urlSelect.value = prev;
+      urlSelectWrap.classList.toggle("hidden", urls.length <= 1);
+      renderSelectedURL(prev);
+    } else {
+      renderSelectedURL(urls[0] || "");
+    }
+
+    if (clientsStatus) {
+      const count = info.active_clients || 0;
+      clientsStatus.textContent = `Connected devices: ${count}`;
+    }
+  };
+
+  const refresh = async () => {
+    const info = await getServerInfo();
+    if (dialog.open) {
+      applyServerInfo(info);
+    }
+  };
+
+  openBtn.addEventListener("click", () => {
+    if (dialog.open) return;
+    dialog.showModal();
+    void refresh();
+    refreshTimer = window.setInterval(() => {
+      void refresh();
+    }, 2000);
+  });
+
+  closeBtn?.addEventListener("click", () => {
+    dialog.close();
+  });
+
+  dialog.addEventListener("close", () => {
+    if (refreshTimer !== null) {
+      window.clearInterval(refreshTimer);
+      refreshTimer = null;
+    }
+  });
+
+  urlSelect?.addEventListener("change", () => {
+    renderSelectedURL(urlSelect.value);
+  });
+
+  copyBtn?.addEventListener("click", async () => {
+    if (!selectedURL) return;
+    const copied = await copyTextToClipboard(selectedURL);
+    if (copied) {
+      copyBtn.textContent = "Copied!";
+      if (copyTimer !== null) clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        copyBtn.textContent = "Copy URL";
+        copyTimer = null;
+      }, 1400);
+    }
+  });
+}
+
 initCollapsibleSection("draw-pile-toggle", "draw-pile-section", "peek_draw_pile_collapsed", "Draw Pile");
 initCollapsibleSection("vouchers-toggle", "vouchers-section", "peek_vouchers_collapsed", "Vouchers");
 initCollapsibleSection("prediction-toggle", "prediction-section", "peek_prediction_collapsed", "Seed Prediction");
 initSeedCopyButton();
+initLanPairingModal();
 
 // Initial pull on window load
-PeekBridge.getCurrentState().then((state) => {
+Promise.all([getInitialState(), getInitialPredictions()]).then(([state, pred]) => {
+  if (pred) applyPredictions(pred);
   if (state) applyState(state);
 });
 
-// Real-time updates from Go watcher
-events.stateUpdated.on((state) => {
-  applyState(state);
-});
-
-// Seed prediction updates from Go analyzer
-events.predictionUpdated.on((pred) => {
-  applyPredictions(pred);
+// Real-time updates (MyGO desktop IPC or browser SSE)
+subscribe({
+  onState: applyState,
+  onPrediction: applyPredictions,
+  onStatus: updateConnectionStatus,
 });

@@ -112,6 +112,15 @@ export interface ScoringHand {
   mult: number;
 }
 
+/** ServerInfo describes the LAN HTTP/SSE server state for the desktop QR modal and /api/info. */
+export interface ServerInfo {
+  enabled: boolean;
+  port: number;
+  urls: string[];
+  active_clients: number;
+  error?: string;
+}
+
 export interface SpecialCard {
   id: unknown;
   name: string;
@@ -169,6 +178,10 @@ export const PeekBridge = {
   /** GetPredictions executes seed prediction on demand from the frontend. */
   getPredictions(seed: string, ante: number, vouchers: string[], jokers: string[], consumables: string[], poolFlags: Record<string, boolean>, deck: string, stake: number): Promise<PredictionResult | null> {
     return call("PeekBridge.GetPredictions", seed, ante, vouchers, jokers, consumables, poolFlags, deck, stake);
+  },
+  /** GetServerInfo returns the LAN HTTP/SSE server status and reachable URLs for QR pairing. */
+  getServerInfo(): Promise<ServerInfo> {
+    return call("PeekBridge.GetServerInfo");
   },
 } as const;
 

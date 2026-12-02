@@ -101,7 +101,10 @@ type LiveState struct {
 	Hand         []Card          `json:"hand"`
 }
 
-type PeekBridge struct{}
+type PeekBridge struct {
+	hub    *StateHub
+	server *LANServer
+}
 
 func getLiveJSONPath() string {
 	appData := os.Getenv("APPDATA")
@@ -126,9 +129,22 @@ func readLiveState() (*LiveState, string, error) {
 }
 
 // GetCurrentState returns the latest state immediately when requested by frontend.
-func (PeekBridge) GetCurrentState() *LiveState {
+func (b PeekBridge) GetCurrentState() *LiveState {
+	if b.hub != nil {
+		if cached := b.hub.LatestState(); cached != nil {
+			return cached
+		}
+	}
 	state, _, _ := readLiveState()
 	return state
+}
+
+// GetServerInfo returns the LAN HTTP/SSE server status and reachable URLs for QR pairing.
+func (b PeekBridge) GetServerInfo() ServerInfo {
+	if b.server == nil {
+		return ServerInfo{Enabled: false, URLs: []string{}}
+	}
+	return b.server.Info()
 }
 
 // GetPredictions executes seed prediction on demand from the frontend.
@@ -211,9 +227,15 @@ func computePredictionSignature(state *LiveState) string {
 }
 
 func main() {
-	mygo.Bind(PeekBridge{})
+	hub := NewStateHub()
+	lanServer := NewLANServer(hub)
+	defer lanServer.Close()
+
+	mygo.Bind(PeekBridge{hub: hub, server: lanServer})
 
 	mygo.App.WhenReady(func() {
+		lanServer.Start()
+
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Peek Deck",
 			Width:           960,
@@ -228,19 +250,18 @@ func main() {
 		go func() {
 			var lastHash string
 			var lastPredSig string
-			ticker := time.NewTicker(200 * time.Millisecond)
-			defer ticker.Stop()
 
-			for range ticker.C {
+			pollOnce := func() bool {
 				state, hash, err := readLiveState()
 				if err != nil || state == nil {
-					continue
+					return true
 				}
 
 				if hash != lastHash {
 					lastHash = hash
+					hub.UpdateState(state)
 					if StateUpdated.Emit(win, *state) != nil {
-						return // window closed
+						return false // window closed
 					}
 
 					// Reactive check: only recalculate predictions if seed, ante, vouchers, jokers, consumables, or unlock flags changed
@@ -273,9 +294,24 @@ func main() {
 							16,
 						)
 						if pred != nil {
+							hub.UpdatePrediction(pred)
 							_ = PredictionUpdated.Emit(win, *pred)
 						}
 					}
+				}
+				return true
+			}
+
+			if !pollOnce() {
+				return
+			}
+
+			ticker := time.NewTicker(200 * time.Millisecond)
+			defer ticker.Stop()
+
+			for range ticker.C {
+				if !pollOnce() {
+					return
 				}
 			}
 		}()
