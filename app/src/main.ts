@@ -1036,8 +1036,41 @@ function enableDialogLightDismissFallback(dialog: HTMLDialogElement) {
   });
 }
 
+function initContrastToggle() {
+  const btn = document.getElementById("contrast-toggle-btn");
+  const label = document.getElementById("contrast-toggle-label");
+  const storageKey = "peek_high_contrast";
+
+  const applyContrast = (enabled: boolean) => {
+    document.body.classList.toggle("high-contrast", enabled);
+    if (btn) btn.setAttribute("aria-pressed", String(enabled));
+    if (label) label.textContent = enabled ? "Contrast: ON" : "Contrast: OFF";
+  };
+
+  let enabled = true;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved !== null) {
+      enabled = saved === "true";
+    }
+  } catch {
+    enabled = true;
+  }
+
+  applyContrast(enabled);
+
+  btn?.addEventListener("click", () => {
+    enabled = !enabled;
+    applyContrast(enabled);
+    try {
+      localStorage.setItem(storageKey, String(enabled));
+    } catch {
+      // Ignore storage errors in private browsing
+    }
+  });
+}
+
 function initLanPairingModal() {
-  const hudItem = document.getElementById("hud-lan-item");
   const openBtn = document.getElementById("lan-share-btn");
   const dialog = document.getElementById("lan-dialog") as HTMLDialogElement | null;
   const closeBtn = document.getElementById("lan-close-btn");
@@ -1049,11 +1082,11 @@ function initLanPairingModal() {
   const clientsStatus = document.getElementById("lan-clients-status");
   const errorBox = document.getElementById("lan-error-box");
 
-  if (!isDesktopApp || !hudItem || !openBtn || !dialog) {
+  if (!isDesktopApp || !openBtn || !dialog) {
     return;
   }
 
-  hudItem.classList.remove("hidden");
+  openBtn.classList.remove("hidden");
   enableDialogLightDismissFallback(dialog);
 
   let selectedURL = "";
@@ -1161,6 +1194,7 @@ initCollapsibleSection("draw-pile-toggle", "draw-pile-section", "peek_draw_pile_
 initCollapsibleSection("vouchers-toggle", "vouchers-section", "peek_vouchers_collapsed", "Vouchers");
 initCollapsibleSection("prediction-toggle", "prediction-section", "peek_prediction_collapsed", "Seed Prediction");
 initSeedCopyButton();
+initContrastToggle();
 initLanPairingModal();
 
 // Initial pull on window load

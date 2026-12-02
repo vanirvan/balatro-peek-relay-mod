@@ -48,10 +48,25 @@
           <span class="hud-label">LINK</span>
           <span id="val-conn-status" class="conn-status-pill is-connecting">SYNCING</span>
         </div>
-        <div id="hud-lan-item" class="hud-action-item hidden">
+        <div class="hud-actions">
+          <button
+            id="contrast-toggle-btn"
+            class="hud-action-btn"
+            type="button"
+            aria-pressed="true"
+            title="Toggle Balatro high-contrast suit colors (Blue Clubs, Yellow Diamonds)"
+          >
+            <span class="contrast-swatch" aria-hidden="true">
+              <span class="swatch-heart"></span>
+              <span class="swatch-club"></span>
+              <span class="swatch-diamond"></span>
+              <span class="swatch-spade"></span>
+            </span>
+            <span id="contrast-toggle-label">Contrast: ON</span>
+          </button>
           <button
             id="lan-share-btn"
-            class="hud-action-btn"
+            class="hud-action-btn hidden"
             type="button"
             aria-haspopup="dialog"
             aria-controls="lan-dialog"

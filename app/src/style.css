@@ -64,9 +64,10 @@ body {
   border-right: none;
 }
 
-.hud-action-item {
+.hud-actions {
   display: flex;
   align-items: center;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -173,6 +174,36 @@ body {
   background: #2e3444;
   border-color: var(--accent-gold);
 }
+
+.hud-action-btn[aria-pressed="true"] {
+  background: rgba(245, 176, 65, 0.12);
+  border-color: var(--accent-gold);
+}
+
+.contrast-swatch {
+  display: grid;
+  grid-template-columns: repeat(2, 5px);
+  grid-template-rows: repeat(2, 5px);
+  gap: 2px;
+}
+
+.swatch-heart,
+.swatch-club,
+.swatch-diamond,
+.swatch-spade {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+}
+
+.swatch-heart { background: #e62e2d; }
+.swatch-club { background: #008ee6; }
+.swatch-diamond { background: #e69f00; }
+.swatch-spade { background: #5a6570; }
+
+.hud-action-btn[aria-pressed="false"] .swatch-club { background: #265950; }
+.hud-action-btn[aria-pressed="false"] .swatch-diamond { background: #e66a3c; }
 
 .hud-action-btn:focus-visible,
 .hud-seed-item:focus-visible,
@@ -541,6 +572,10 @@ body {
   background-image: url("/textures/8BitDeck.png");
   background-size: 923px 380px;
   z-index: 2;
+}
+
+body.high-contrast .card-front-layer {
+  background-image: url("/textures/8BitDeck_opt2.png");
 }
 
 /* Layer 3: Seal stamp (Gold, Red, Blue, Purple) */
@@ -1194,14 +1229,15 @@ body {
     align-items: flex-end;
   }
 
-  .hud-action-item {
+  .hud-actions {
     grid-column: 1 / -1;
     margin-left: 0;
-    padding: 4px 0 0;
+    padding-top: 4px;
+    gap: 8px;
   }
 
   .hud-action-btn {
-    width: 100%;
+    flex: 1;
     min-height: 44px;
     justify-content: center;
   }
